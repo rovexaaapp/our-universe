@@ -27,7 +27,7 @@ const ambience=offlineReview?undefined:import.meta.env.VITE_AMBIENCE_URL;
 const Admin=lazy(()=>import('./admin'));
 const isAdmin=!offlineReview&&location.pathname.replace(/\/$/,'')===`${basePath}admin`;
 const localArchive=privateDelivery?Promise.resolve([]):connectLocalArchive();
-const giftLink=privateDelivery&&!isAdmin?openGiftLink():null;
+const giftLink=privateDelivery&&!isAdmin&&location.hash.startsWith('#gift=')?openGiftLink():null;
 const stages=new Set(['opening','overview',...worlds.map(world=>world.id)]);
 const horizonStages=new Set(['opening','beginning','distance','reunion','love','memories','midnight']);
 const panels=new Set(['atlas','timeline','letter','gallery','memory','letters','notes','reasons','midnight','wishes','credits',
@@ -52,7 +52,7 @@ function useMembership() {
     async function refresh(){
       const check=++version;
       const result=await membership().catch(()=>null);
-      if(active && check===version)setMember(result);
+      if(active && check===version)setMember(previous=>previous&&result&&previous.id===result.id&&previous.role===result.role?previous:result);
     }
     const {data:{subscription}}=db.auth.onAuthStateChange((event,session)=>{
       if(!session){version++;setMember(null);}
@@ -94,11 +94,20 @@ function AuthorizedApp({linkFailed}) {
 function App() {
   const [linkState,setLinkState]=useState(()=>giftLink?{checking:true}:{});
   useEffect(()=>{
-    if(!giftLink)return;
+    if(!privateDelivery||isAdmin)return;
     let active=true;
-    giftLink.then(result=>{if(active)setLinkState({linkFailed:result===false});})
-      .catch(()=>{if(active)setLinkState({linkFailed:true});});
-    return ()=>{active=false;};
+    let version=0;
+    const verify=link=>{
+      const check=++version;
+      setLinkState({checking:true});
+      link.catch(()=>false).then(result=>{if(active&&check===version)setLinkState({linkFailed:result===false});});
+    };
+    const openInvitation=()=>{
+      if(location.hash.startsWith('#gift='))verify(openGiftLink());
+    };
+    if(giftLink)verify(giftLink);
+    window.addEventListener('hashchange',openInvitation);
+    return ()=>{active=false;window.removeEventListener('hashchange',openInvitation);};
   },[]);
   if(linkState.checking)return <PrivateGiftGate checking/>;
   return <AuthorizedApp linkFailed={linkState.linkFailed}/>;
