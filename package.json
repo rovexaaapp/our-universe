@@ -1,0 +1,28 @@
+{
+  "name": "our-universe",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --strictPort",
+    "verify:pages": "node scripts/verify-pages-artifact.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/cormorant-garamond": "6.0.0",
+    "@fontsource-variable/manrope": "6.0.0",
+    "@supabase/supabase-js": "2.121.0",
+    "lucide-react": "1.96.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@vitejs/plugin-react": "6.4.0",
+    "axe-core": "4.14.1",
+    "playwright-core": "1.66.1",
+    "vite": "8.4.6"
+  }
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+photos/
+memories/
+.private/
+.playwright-cli/
+supabase/.temp/
+supabase/seeds/
+scripts/midnight-letter.txt
+output/
+.DS_Store
