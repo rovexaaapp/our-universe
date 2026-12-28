@@ -12,9 +12,9 @@ export function Access({member,adminOnly=false,onComplete}) {
     setBusy(true);
     setStatus('');
     try{
-      const {error}=await db.auth.signInWithPassword({email:values.get('email'),password:values.get('password')});
+      const {data,error}=await db.auth.signInWithPassword({email:values.get('email'),password:values.get('password')});
       if(error){setStatus('Sign-in failed. Check your email and password, then try again.');return;}
-      const access=await membership();
+      const access=await membership(data);
       if(!access || (adminOnly && access.role!=='admin')){
         await db.auth.signOut({scope:'local'});
         setStatus('This account does not have access to this area.');

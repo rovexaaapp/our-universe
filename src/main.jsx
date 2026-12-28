@@ -46,6 +46,10 @@ const readLocation=()=>{
 };
 
 const emptyMemories=[];
+const contentTables={
+  memories:['memories','memory_date'],notes:['star_notes'],reasons:['love_reasons'],
+  planets:['planets'],wishes:['universe_wishes'],settings:['universe_settings'],
+};
 
 function useMembership() {
   const [member,setMember]=useState(undefined);
@@ -134,6 +138,7 @@ function GiftExperience({member,initialSettings}) {
   const space=useRef();
   const canvas=useRef();
   const audio=useRef();
+  const requestedContent=useRef(new Map());
   const routeRef=useRef(route);
   const localCollection=localMemories.length?localMemories:folderMemories;
   const site=content.settings?.[0];
@@ -244,24 +249,35 @@ function GiftExperience({member,initialSettings}) {
     space.current?.setCovered(Boolean(route.panel));
     if(route.stage!=='midnight')setReadingMidnight(false);
   },[route,midnightLocked,horizonVisible]);
+  const loadContent=useCallback((name,retry=false)=>{
+    const requests=requestedContent.current;
+    const state=requests.get(name);
+    if(!member||(state&&!(retry&&state==='failed')))return;
+    requests.set(name,'pending');
+    if(retry)setContent(previous=>({...previous,[name]:undefined}));
+    rows(...contentTables[name]).then(data=>{
+      requests.set(name,'loaded');
+      setContent(previous=>({...previous,[name]:data}));
+    }).catch(()=>{
+      requests.set(name,'failed');
+      setContent(previous=>({...previous,[name]:null}));
+    });
+  },[member]);
+
   useEffect(()=>{
-    setContent({settings:initialSettings});
-    if(!member)return;
-    let current=true;
-    const queries={
-      memories:rows('memories','memory_date'),
-      notes:rows('star_notes'),
-      reasons:rows('love_reasons'),
-      planets:rows('planets'),
-      wishes:rows('universe_wishes'),
-      ...(!initialSettings?{settings:rows('universe_settings')}:{}),
-    };
-    for(const [name,result] of Object.entries(queries)){
-      result.then(data=>{if(current)setContent(previous=>({...previous,[name]:data}));})
-        .catch(()=>{if(current)setContent(previous=>({...previous,[name]:null}));});
+    loadContent('planets');
+    if(!initialSettings)loadContent('settings');
+    const connection=navigator.connection;
+    if(privateDelivery&&!connection?.saveData&&(!connection?.effectiveType||connection.effectiveType==='4g')){
+      // Load only the catalog while the opening renders. Individual media waits for the album.
+      loadContent('memories');
     }
-    return ()=>{current=false;};
-  },[initialSettings,member]);
+  },[initialSettings,loadContent]);
+
+  useEffect(()=>{
+    if(route.stage==='memories')loadContent('memories');
+    if(['notes','reasons','wishes'].includes(route.panel))loadContent(route.panel);
+  },[loadContent,route.stage,route.panel]);
 
   useEffect(()=>{
     if(offlineReview||member?.role!=='viewer'||folderMemories.length)return;
@@ -336,7 +352,10 @@ function GiftExperience({member,initialSettings}) {
   const enterUniverse=()=>visit('overview');
   const startChapter=index=>navigate(journey[index],'',false,null,true);
   const enterGalaxy=()=>navigate('memories','',false,null,route.guided&&route.stage==='memories');
-  const openAlbum=()=>navigate('memories','gallery',false,null,route.guided&&route.stage==='memories');
+  const openAlbum=()=>{
+    loadContent('memories');
+    navigate('memories','gallery',false,null,route.guided&&route.stage==='memories');
+  };
   const openMidnight=()=>navigate('midnight','midnight',false,null,route.guided&&route.stage==='midnight');
   const activeSection=route.panel==='timeline'||route.guided&&!route.panel?'story':
     route.stage==='memories'?'memories':route.stage==='midnight'?'midnight':opening?'home':'universe';
@@ -476,6 +495,8 @@ function GiftExperience({member,initialSettings}) {
       <Gallery memories={member?content.memories:undefined}
         localMemories={localCollection} isFolderArchive={!localMemories.length&&folderMemories.length>0}
         onImport={privateDelivery?undefined:setLocalMemories} onLogin={offlineReview||privateDelivery?undefined:()=>open('access')} loadMedia={signedMedia}
+        catalogLoading={Boolean(member)&&content.memories===undefined&&!offlineReview}
+        onRetryCatalog={member&&content.memories===null?()=>loadContent('memories',true):undefined}
         localMessages={localStory?.memoryMessages} recipientName={gift?.shortName} senderName={senderName}
         starIndex={route.panel==='memory'||albumEntry?starIndex:null} onConstellation={enterGalaxy} allowSamples={offlineReview}
         isAlbumEntry={albumEntry} onOpenEntry={openAlbumEntry} onCloseEntry={backToAlbum}/>

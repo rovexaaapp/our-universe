@@ -93,7 +93,7 @@
   background: radial-gradient(ellipse at 70% 0,#47314d,#15101e 78%);
 }
 .album-art--video {background:radial-gradient(ellipse at 64% 36%,#5a3c527a,transparent 56%),linear-gradient(145deg,#291d37,#100b18 75%)}
-.album-art img,.album-art video {
+.album-art img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -101,8 +101,7 @@
   object-fit: cover;
   pointer-events: none;
 }
-.album-art--portrait img,.album-art--portrait video {object-fit: contain;background: #100b18}
-.album-art video:not(.thumbnail-frame-ready) {opacity:0}
+.album-art--portrait img {object-fit: contain;background: #100b18}
 .album-film {position:absolute;right:8px;bottom:8px;padding:3px 6px;background:#140d1ee8;color:var(--ivory);font-size:.68rem;font-weight:720}
 .album-play {
   position: absolute;

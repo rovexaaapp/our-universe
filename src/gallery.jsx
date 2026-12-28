@@ -13,79 +13,69 @@ function mediaKind(item) {
   return 'letter';
 }
 
-function useMedia(item,loadMedia,enabled,attempt=0) {
+function mediaPath(item,variant) {
+  return variant==='poster'?item?.thumbnail_path:item?.storage_path;
+}
+
+function useMedia(item,loadMedia,enabled,variant='original',attempt=0) {
   const [media,setMedia]=useState(null);
-  const direct=item?.artwork||item?.archiveUrl;
+  const direct=variant==='poster'?item?.thumbnail_url:item?.artwork||item?.archiveUrl;
+  const path=mediaPath(item,variant);
+  const localFile=variant==='poster'?null:item?.localFile;
   useEffect(()=>{
     if(!enabled){setMedia(null);return;}
     if(!item||direct)return;
-    if(item.localFile){
-      const url=URL.createObjectURL(item.localFile);
+    if(localFile){
+      const url=URL.createObjectURL(localFile);
       setMedia({item,url,attempt});
       return ()=>URL.revokeObjectURL(url);
     }
-    if(!item.storage_path)return;
+    if(!path)return;
     let active=true;
-    loadMedia(item.storage_path).then(url=>{
+    loadMedia(path,{refresh:attempt>0}).then(url=>{
       if(active)setMedia({item,url,attempt});
     }).catch(()=>{
       if(active)setMedia({item,failed:true,attempt});
     });
     return ()=>{active=false;};
-  },[item,direct,loadMedia,enabled,attempt]);
+  },[item,direct,path,localFile,loadMedia,enabled,attempt]);
   if(!enabled)return {};
   return direct?{url:direct}:media?.item===item&&media?.attempt===attempt?media:{};
 }
 
-function MemoryThumbnail({item,loadMedia,videoPreviews}) {
+function MemoryThumbnail({item,loadMedia}) {
   const region=useRef(null);
   const [nearby,setNearby]=useState(false);
   const [failedSource,setFailedSource]=useState('');
-  const [failedPoster,setFailedPoster]=useState('');
   const [loaded,setLoaded]=useState(null);
   const type=mediaKind(item);
-  const poster=type==='video'?item.thumbnail_url:'';
-  const usablePoster=poster&&poster!==failedPoster?poster:'';
-  const streamPreview=type==='video'&&!usablePoster&&videoPreviews;
-  const {url}=useMedia(item,loadMedia,nearby&&(type==='image'||streamPreview));
+  const hasPreview=type==='image'||(type==='video'&&Boolean(item.thumbnail_url||item.thumbnail_path));
+  const {url}=useMedia(item,loadMedia,nearby&&hasPreview,type==='video'?'poster':'original');
   useEffect(()=>{
-    if(!region.current||type==='letter'||(type==='video'&&!usablePoster&&!streamPreview))return;
+    if(!region.current||!hasPreview)return;
     const node=region.current;
     if(!window.IntersectionObserver){setNearby(true);return;}
     const observer=new IntersectionObserver(([entry])=>{
-      if(streamPreview)setNearby(entry.isIntersecting);
-      else if(entry.isIntersecting){setNearby(true);observer.disconnect();}
+      if(entry.isIntersecting){setNearby(true);observer.disconnect();}
     },{rootMargin:'80px'});
     observer.observe(node);
     return ()=>observer.disconnect();
-  },[type,usablePoster,streamPreview]);
-  const src=usablePoster||url;
-  const videoSource=streamPreview&&url&&(url.startsWith('data:')||url.startsWith('blob:')?url:url.split('#')[0]+'#t=0.1');
+  },[hasPreview]);
   function rememberImage(event){
     const {naturalWidth,naturalHeight}=event.currentTarget;
-    setLoaded({src,portrait:naturalHeight>naturalWidth});
+    setLoaded({url,portrait:naturalHeight>naturalWidth});
   }
-  function rememberFrame(event){
-    const {videoWidth,videoHeight}=event.currentTarget;
-    setLoaded({src,portrait:videoHeight>videoWidth});
-  }
-  return <span className={`album-art album-art--${type}${loaded?.src===src&&loaded?.portrait?' album-art--portrait':''}`} ref={region} aria-hidden="true">
+  return <span className={`album-art album-art--${type}${loaded?.url===url&&loaded?.portrait?' album-art--portrait':''}`} ref={region} aria-hidden="true">
     {type==='letter'?<FileText size={24}/>:type==='image'?<Image size={24}/>:null}
-    {src&&src!==failedSource&&nearby&&(videoSource ?
-        <video src={videoSource} muted playsInline preload="metadata" tabIndex={-1} className={loaded?.src===src?'thumbnail-frame-ready':''}
-          onLoadedData={rememberFrame} onSeeked={rememberFrame}
-          onLoadedMetadata={event=>{
-            const player=event.currentTarget;
-            if(player.currentTime===0&&player.duration>0)player.currentTime=Math.min(.15,player.duration/2);
-          }} onError={()=>setFailedSource(src)}/> :
-        <img src={src} alt="" loading="lazy" decoding="async" onLoad={rememberImage}
-          onError={()=>usablePoster?setFailedPoster(usablePoster):setFailedSource(src)}/>)}
+    {url&&url!==failedSource&&<img src={url} alt="" loading="lazy" decoding="async" onLoad={rememberImage}
+      onError={()=>setFailedSource(url)}/>}
     {type==='video'&&<><span className="album-film">Video</span><span className="album-play"><Play size={15} fill="currentColor"/></span></>}
   </span>;
 }
 
 export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchive,onImport,starIndex,
-  onConstellation,onOpenEntry,onCloseEntry,isAlbumEntry=false,allowSamples=false,localMessages=[],recipientName,senderName}) {
+  onConstellation,onOpenEntry,onCloseEntry,isAlbumEntry=false,allowSamples=false,localMessages=[],recipientName,senderName,
+  catalogLoading=false,onRetryCatalog}) {
   const [year,setYear]=useState('');
   const [kind,setKind]=useState('all');
   const [query,setQuery]=useState('');
@@ -93,7 +83,7 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
   const [personal,setPersonal]=useState(localMemories.length>0);
   const [importStatus,setImportStatus]=useState('');
   const [failed,setFailed]=useState(null);
-  const [attempt,setAttempt]=useState(0);
+  const [retry,setRetry]=useState(null);
   const [loaded,setLoaded]=useState(null);
   const [expanded,setExpanded]=useState(false);
   const [nativeFullscreen,setNativeFullscreen]=useState(false);
@@ -118,7 +108,7 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
   const photos=entries.filter(entry=>entry.type==='image').length;
   const videos=entries.filter(entry=>entry.type==='video').length;
   const connection=navigator.connection;
-  const videoPreviews=!connection?.saveData&&connection?.effectiveType!=='2g'&&connection?.effectiveType!=='slow-2g';
+  const canPrefetch=!connection?.saveData&&(!connection?.effectiveType||connection.effectiveType==='4g');
   const search=query.trim().toLocaleLowerCase();
   const shown=entries.filter(({item,type})=>(!year||item.memory_date?.startsWith(year))&&
     (kind==='all'||type===kind)&&(!search||[item.title,item.description,item.message,item.memory_date]
@@ -130,15 +120,36 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
   const sequence=fromStar?collection.map((item,originalIndex)=>({item,originalIndex})):
     shown.some(entry=>entry.originalIndex===selectedIndex)?shown:entries;
   const position=sequence.findIndex(entry=>entry.originalIndex===selectedIndex);
-  const {url,failed:failedToLoad}=useMedia(current,loadMedia,viewing,attempt);
+  const attempt=retry?.item===current?retry.attempt:0;
+  const {url,failed:failedToLoad}=useMedia(current,loadMedia,viewing,'original',attempt);
+  const {url:poster}=useMedia(current,loadMedia,type==='video','poster');
   const mediaError=failedToLoad||(failed?.item===current&&failed?.attempt===attempt);
   const mediaReady=loaded?.item===current&&loaded?.attempt===attempt;
+  const next=position>=0?sequence[position+1]?.item:null;
+  const nextPath=canPrefetch&&mediaReady&&!mediaError?next?.storage_path:null;
   const message=current?.message||(current&&isLocal&&localMessages.length?localMessages[selectedIndex%localMessages.length]:null);
   const closeDetail=()=>{
     setExpanded(false);
     setSelection(null);
+    setRetry(null);
     onCloseEntry?.();
   };
+
+  useEffect(()=>{
+    if(!nextPath)return;
+    const timer=window.setTimeout(()=>loadMedia(nextPath).catch(()=>{}),250);
+    return ()=>window.clearTimeout(timer);
+  },[nextPath,loadMedia]);
+
+  useEffect(()=>{
+    const video=player.current;
+    if(!video||mediaError)return;
+    return ()=>{
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    };
+  },[current,url,mediaError]);
 
   useEffect(()=>{
     if(localMemories.length)setPersonal(true);
@@ -166,7 +177,11 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
   },[viewing]);
 
   function openEntry(originalIndex,replace=false){
+    const item=collection[originalIndex];
+    if(!item)return;
     setFailed(null);
+    setRetry(null);
+    if(item.storage_path)loadMedia(item.storage_path).catch(()=>{});
     if(!replace){
       focusEntry.current=originalIndex;
       albumScroll.current=gallery.current?.closest('dialog')?.scrollTop??null;
@@ -181,8 +196,13 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
     const video=event.currentTarget;
     if(playback.current?.item===current&&Number.isFinite(video.duration)){
       video.currentTime=Math.min(playback.current.time,Math.max(0,video.duration-.1));
+      if(retry?.item===current&&retry.resume)video.play().catch(()=>{});
     }
     markReady();
+  }
+
+  function retryMedia(resume=false){
+    setRetry({item:current,attempt:attempt+1,resume});
   }
 
   function advance(step){
@@ -289,7 +309,7 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
       {shown.length ? <div className="album-grid">
         {shown.map(({item,originalIndex})=><button key={item.id} type="button" className="album-card" data-album-entry={originalIndex}
           aria-label={item.title} onClick={()=>openEntry(originalIndex)}>
-          <MemoryThumbnail item={item} loadMedia={loadMedia} videoPreviews={videoPreviews}/>
+          <MemoryThumbnail item={item} loadMedia={loadMedia}/>
           <span className="album-card-copy">
             <strong dir="auto">{item.title}</strong>
             {item.memory_date&&<time dateTime={item.memory_date}>{dateLabel(item.memory_date)}</time>}
@@ -297,7 +317,9 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
         </button>)}
       </div> : <div className="album-empty">
         {entries.length>0?<><p>No memories match these filters.</p><button className="text-button" onClick={resetFilters}>See all memories</button></>:
-          <p>Our memories will have a place here.</p>}
+          catalogLoading?<p role="status">Opening your memories…</p>:
+          onRetryCatalog?<><p role="status">The album couldn’t open.</p><button className="text-button" onClick={onRetryCatalog}>Try again</button></>:
+            <p>Our memories will have a place here.</p>}
       </div>}
       {localArchiveEnabled&&onImport&&<details className="album-imports">
         <summary>Preview files from this device</summary>
@@ -318,16 +340,20 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
       <div ref={frame} className={`gallery-frame album-frame ${fromStar?'picked-star':''} ${expanded?'album-frame-expanded':''}`}
         onTouchStart={trackSwipe} onTouchCancel={()=>{gesture.current=null;}} onTouchEnd={swipeMemory}>
         {url&&!mediaError ? type==='video' ?
-          <video key={current.id+attempt} ref={player} controls playsInline preload="metadata" src={url} aria-label={current.title}
+          <video key={current.id+attempt} ref={player} controls playsInline preload={canPrefetch?'auto':'metadata'} src={url} poster={poster} aria-label={current.title}
             onLoadedMetadata={readyVideo} onTimeUpdate={event=>{
-              if(event.currentTarget.currentTime>0)playback.current={item:current,time:event.currentTarget.currentTime};
+              if(event.currentTarget.currentTime>0)playback.current={item:current,time:event.currentTarget.currentTime,playing:!event.currentTarget.paused};
             }}
             onEnded={()=>{if(playback.current?.item===current)playback.current=null;}}
-            onError={()=>setFailed({item:current,attempt})}/> :
+            onError={event=>{
+              if(current.storage_path&&mediaReady&&attempt===0&&event.currentTarget.error?.code===2){
+                retryMedia(Boolean(playback.current?.item===current&&playback.current.playing));
+              }else setFailed({item:current,attempt});
+            }}/> :
           <img key={current.id+attempt} src={url} alt={current.description||current.title} decoding="async"
             onLoad={markReady} onError={()=>setFailed({item:current,attempt})}/> : null}
         {(mediaError||!mediaReady)&&<div className={`album-media-status${mediaError?'':' album-media-status--waiting'}`} role="status">
-          {mediaError?<><p>This memory couldn’t open.</p><button className="text-button" onClick={()=>setAttempt(value=>value+1)}>Try again</button></>:
+          {mediaError?<><p>This memory couldn’t open.</p><button className="text-button" onClick={()=>retryMedia()}>Try again</button></>:
             type==='letter'?<><FileText size={24}/><p>A written memory</p></>:<p>Opening your memory…</p>}
         </div>}
         {(expanded||nativeFullscreen)&&<button className="icon-button album-fit" aria-label="Close full screen" autoFocus onClick={closeExpandedMedia}><X size={20}/></button>}
