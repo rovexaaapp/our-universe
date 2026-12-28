@@ -1,7 +1,7 @@
 import React,{lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {
-  ArrowDownRight,ArrowLeft,ArrowRight,AudioLines,LockKeyhole,RotateCcw,Sparkles,Volume2,VolumeX,
+  ArrowDownRight,ArrowLeft,ArrowRight,LockKeyhole,RotateCcw,Sparkles,Volume2,VolumeX,
 } from 'lucide-react';
 import '@fontsource-variable/cormorant-garamond';
 import '@fontsource-variable/cormorant-garamond/wght-italic.css';
@@ -20,11 +20,17 @@ import {connectLocalArchive} from './local-memories';
 import {watchHostedMidnight,watchLocalMidnight} from './midnight';
 import {MidnightCountdown,MidnightLetter} from './midnight-letter';
 import {publicArtwork} from './public-artwork';
+import {useSoundtrack} from './soundtrack';
 
 const offlineReview=import.meta.env.MODE==='offline-review';
 const privateDelivery=import.meta.env.VITE_PRIVATE_DELIVERY==='1'&&!offlineReview;
 const basePath=import.meta.env.BASE_URL;
-const ambience=offlineReview?undefined:import.meta.env.VITE_AMBIENCE_URL;
+const localSoundtrack=import.meta.env.VITE_AMBIENCE_URL;
+const soundtrackUrl=offlineReview?null:privateDelivery?async()=>{
+  const {data,error}=await db.storage.from('universe-soundtrack').createSignedUrl('background-loop.mp3',120);
+  if(error)throw error;
+  return data.signedUrl;
+}:localSoundtrack?async()=>localSoundtrack:null;
 const Admin=lazy(()=>import('./admin'));
 const isAdmin=!offlineReview&&location.pathname.replace(/\/$/,'')===`${basePath}admin`;
 const localArchive=privateDelivery?Promise.resolve([]):connectLocalArchive();
@@ -32,7 +38,7 @@ const giftLink=privateDelivery&&!isAdmin&&location.hash.startsWith('#gift=')?ope
 const stages=new Set(['opening','overview',...worlds.map(world=>world.id)]);
 const horizonStages=new Set(['opening','beginning','distance','reunion','love','memories','midnight']);
 const panels=new Set(['atlas','timeline','keepsake','gallery','memory','notes','reasons','midnight','wishes','credits',
-  ...(!offlineReview?['audio']:[]),...(!offlineReview&&!privateDelivery?['access']:[])]);
+  ...(!offlineReview&&!privateDelivery?['access']:[])]);
 const readLocation=()=>{
   const [rawStage,...options]=location.hash.slice(1).split('/');
   if(rawStage==='letters')return {stage:'favorite',panel:'keepsake',star:null,guided:false,horizon:false};
@@ -132,12 +138,9 @@ function GiftExperience({member,initialSettings}) {
   const [ready,setReady]=useState(false);
   const [fallback,setFallback]=useState(false);
   const [readingMidnight,setReadingMidnight]=useState(false);
-  const [volume,setVolume]=useState(()=>offlineReview ? .34 : Number(localStorage.getItem('universe-volume') ?? .34));
-  const [sound,setSound]=useState(false);
-  const [soundError,setSoundError]=useState(false);
+  const soundtrack=useSoundtrack(soundtrackUrl);
   const space=useRef();
   const canvas=useRef();
-  const audio=useRef();
   const requestedContent=useRef(new Map());
   const routeRef=useRef(route);
   const localCollection=localMemories.length?localMemories:folderMemories;
@@ -296,23 +299,6 @@ function GiftExperience({member,initialSettings}) {
     });
   },[member?.role,folderMemories.length]);
 
-  const toggleSound=async()=>{
-    if(!audio.current) {
-      audio.current=new Audio(ambience);
-      audio.current.loop=true;
-    }
-    if(sound){audio.current.pause();setSound(false);return;}
-    audio.current.volume=Number.isFinite(volume)?Math.min(1,Math.max(0,volume)):.34;
-    try{await audio.current.play();setSound(true);setSoundError(false);}
-    catch{setSoundError(true);open('audio');}
-  };
-  const adjustVolume=value=>{
-    const fraction=Number(value);
-    setVolume(fraction);
-    localStorage.setItem('universe-volume',String(fraction));
-    if(audio.current)audio.current.volume=fraction;
-  };
-
   const showMidnightLetter=useCallback((playCelebration)=>{
     if(!surpriseReady)return;
     if(!offlineReview)sessionStorage.setItem('universe-midnight-opened','1');
@@ -394,7 +380,10 @@ function GiftExperience({member,initialSettings}) {
       <button className="brand" onClick={()=>visit('opening')} aria-label="Our Universe, home"><Mark/><span>OUR UNIVERSE<small>{offlineReview?'OFFLINE REVIEW':`SAEED & ${gift?.shortName||recipientName}`}</small></span></button>
       {!opening&&<JourneyNav section={activeSection} actions={navActions}/>}
       <div className="top-actions">
-        {ambience&&!opening&&<button className="icon-button" aria-label="Audio settings" onClick={()=>open('audio')}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>}
+        {soundtrack.available&&<button type="button" className="icon-button soundtrack-toggle" data-soundtrack-toggle
+          aria-label={soundtrack.enabled?'Mute background music':'Unmute background music'} onClick={soundtrack.toggle}>
+          {soundtrack.enabled?<Volume2 size={17} aria-hidden="true"/>:<VolumeX size={17} aria-hidden="true"/>}
+        </button>}
         {!offlineReview&&!privateDelivery&&!opening&&<button className="icon-button member-button" aria-label={member?'Private account':'Private sign in'} onClick={()=>open('access')}><LockKeyhole size={16}/></button>}
       </div>
     </header>
@@ -499,7 +488,7 @@ function GiftExperience({member,initialSettings}) {
         onRetryCatalog={member&&content.memories===null?()=>loadContent('memories',true):undefined}
         localMessages={localStory?.memoryMessages} recipientName={gift?.shortName} senderName={senderName}
         starIndex={route.panel==='memory'||albumEntry?starIndex:null} onConstellation={enterGalaxy} allowSamples={offlineReview}
-        isAlbumEntry={albumEntry} onOpenEntry={openAlbumEntry} onCloseEntry={backToAlbum}/>
+        isAlbumEntry={albumEntry} onOpenEntry={openAlbumEntry} onCloseEntry={backToAlbum} onVideo={soundtrack.onVideo}/>
     </Dialog>}
     {route.panel==='notes' && <Dialog title="A hidden star" kicker="A LITTLE LIGHT FOR YOU" onClose={close}><div className="hidden-name" aria-hidden="true">{hiddenName}<span>✦</span></div><NoteReader notes={notes} initial={note}/></Dialog>}
     {route.panel==='reasons' && <Dialog title="Reasons I Love You" onClose={close}><NoteReader notes={content.reasons?.length?ordered(content.reasons.filter(item=>item.published!==false)).map(item=>item.reason):localStory?.reasons??sampleReasons} reason/></Dialog>}
@@ -516,13 +505,6 @@ function GiftExperience({member,initialSettings}) {
     </Dialog>}
     {route.panel==='access' && <Dialog title={member?'Your private account':'A sky just for us'} kicker="PRIVATE OBSERVATORY" onClose={close}><Access member={member} onComplete={close}/></Dialog>}
     {route.panel==='credits' && <Dialog title="Astronomical credits" kicker="OUR UNIVERSE" onClose={close}><p>Planet and ring maps adapted from <a href="https://www.solarsystemscope.com/textures/" rel="noreferrer">Solar System Scope</a> under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>. Maps were resized, compressed, graded and lit in Three.js.</p><p>Measured lunar albedo and elevation from <a href="https://science.nasa.gov/svs/cgi-moon-kit/" rel="noreferrer">NASA’s CGI Moon Kit</a>. Martian elevation from the <a href="https://pds-geosciences.wustl.edu/missions/mgs/megdr.html" rel="noreferrer">NASA PDS MOLA archive</a>.</p><p>Milky Way panorama © <a href="https://www.eso.org/public/images/eso0932a/" rel="noreferrer">ESO/S. Brunier</a> · CC BY 4.0. Resized and colour graded.</p></Dialog>}
-    {route.panel==='audio' && <Dialog title="Sound in the observatory" kicker="SOUND DESIGN" onClose={close}>
-      <p>{ambience?'Listen to a quiet space ambience while you explore.':'Ambience is unavailable in this preview.'}</p>
-      {ambience && <div className="sound-controls"><button className="primary" onClick={toggleSound}>{sound?'Mute ambience':'Play ambience'}<AudioLines size={17}/></button>
-      <label>Volume <input type="range" min="0" max="1" step=".02" value={Number.isFinite(volume)?volume:.34} onChange={e=>adjustVolume(e.target.value)}/></label></div>}
-      {soundError && <p role="status">Ambience is unavailable in this browser.</p>}
-    </Dialog>}
-
   </div>;
 }
 

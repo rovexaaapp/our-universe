@@ -1,6 +1,7 @@
 .mobile-nav {display:none}
 .story-header .brand {min-height:44px}
 .story-header .top-actions:empty {display:none}
+.story-header .soundtrack-toggle {width:44px;height:44px}
 .desktop-nav button {min-height:44px}
 .intro .hero-copy {max-width:650px}
 .intro .recipient-opening {margin-bottom:26px;font-size:clamp(64px,7.4vw,116px);line-height:.94;overflow-wrap:anywhere}

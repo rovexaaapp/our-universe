@@ -75,7 +75,7 @@ function MemoryThumbnail({item,loadMedia}) {
 
 export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchive,onImport,starIndex,
   onConstellation,onOpenEntry,onCloseEntry,isAlbumEntry=false,allowSamples=false,localMessages=[],recipientName,senderName,
-  catalogLoading=false,onRetryCatalog}) {
+  catalogLoading=false,onRetryCatalog,onVideo}) {
   const [year,setYear]=useState('');
   const [kind,setKind]=useState('all');
   const [query,setQuery]=useState('');
@@ -116,6 +116,7 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
   const selectedIndex=selection&&selection.base===starIndex?selection.index:starIndex;
   const current=Number.isInteger(selectedIndex)?collection[selectedIndex]:null;
   const type=current&&mediaKind(current);
+  const videoId=type==='video'?current.id:null;
   const viewing=Boolean(current);
   const sequence=fromStar?collection.map((item,originalIndex)=>({item,originalIndex})):
     shown.some(entry=>entry.originalIndex===selectedIndex)?shown:entries;
@@ -150,6 +151,11 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
       video.load();
     };
   },[current,url,mediaError]);
+
+  useEffect(()=>{
+    if(videoId===null)return;
+    return ()=>onVideo?.(videoId,false);
+  },[videoId,onVideo]);
 
   useEffect(()=>{
     if(localMemories.length)setPersonal(true);
@@ -341,6 +347,7 @@ export function Gallery({memories,loadMedia,onLogin,localMemories,isFolderArchiv
         onTouchStart={trackSwipe} onTouchCancel={()=>{gesture.current=null;}} onTouchEnd={swipeMemory}>
         {url&&!mediaError ? type==='video' ?
           <video key={current.id+attempt} ref={player} controls playsInline preload={canPrefetch?'auto':'metadata'} src={url} poster={poster} aria-label={current.title}
+            onPlay={()=>onVideo?.(videoId,true)}
             onLoadedMetadata={readyVideo} onTimeUpdate={event=>{
               if(event.currentTarget.currentTime>0)playback.current={item:current,time:event.currentTarget.currentTime,playing:!event.currentTarget.paused};
             }}
