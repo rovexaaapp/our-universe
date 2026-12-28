@@ -136,6 +136,7 @@ function GiftExperience({member,initialSettings}) {
   const site=content.settings?.[0];
   const gift=site?.gift_content??localStory;
   const recipientName=gift?.name||(offlineReview?'Guest':'For you');
+  const constellationName=gift?.shortName||recipientName;
   const hiddenName=gift?.hiddenName||recipientName;
   const senderName=offlineReview?'Your stargazer':'Saeed';
   const clock=localClock||hostedClock;
@@ -149,7 +150,7 @@ function GiftExperience({member,initialSettings}) {
   const horizonRef=useRef(horizonVisible);
   const memoryCount=useRef(memoryCollection.length);
   const releaseWasLocked=useRef(false);
-  const recipientRef=useRef(recipientName);
+  const constellationRef=useRef(constellationName);
   const navigate=useCallback((stage,panel='',horizon=false,star=null,guided=false,{replace=false}={})=>{
     const hash=stage==='opening' && !panel && !horizon ? '' :
       '#'+[stage,guided?'journey':'',horizon?'horizon':'',panel,star===null?'':`star-${star+1}`].filter(Boolean).join('/');
@@ -188,10 +189,10 @@ function GiftExperience({member,initialSettings}) {
     if(folderMemories.length)return watchLocalMidnight(setLocalClock);
   },[folderMemories.length]);
   useEffect(()=>{
-    recipientRef.current=recipientName;
-    space.current?.setRecipientName?.(recipientName);
+    constellationRef.current=constellationName;
+    space.current?.setRecipientName?.(constellationName);
     document.title=privateDelivery?'Our Universe':offlineReview?'Our Universe — Offline Review':`Our Universe — ${senderName} & ${recipientName}`;
-  },[recipientName,senderName]);
+  },[constellationName,recipientName,senderName]);
   useEffect(()=>{
     const restore=()=>setRoute(readLocation());
     addEventListener('popstate',restore);
@@ -211,7 +212,7 @@ function GiftExperience({member,initialSettings}) {
           onSelect:visit,onStar:reveal,onMemory:showMemory,onReady:()=>setReady(true),onError:()=>setFallback(true),
         });
         space.current.setMemoryCount(memoryCount.current);
-        space.current.setRecipientName?.(recipientRef.current);
+        space.current.setRecipientName?.(constellationRef.current);
         const initial=routeRef.current;
         space.current.setMidnightLock(lockRef.current);
         space.current.setInteractive(initial.stage!=='opening'&&!initial.guided);
