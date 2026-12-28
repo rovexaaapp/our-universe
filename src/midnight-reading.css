@@ -1,0 +1,38 @@
+.midnight-clock-status {margin:12px 0;color:var(--gold-light);font-size:.83rem}
+.midnight-letter .midnight-letter-text {
+  max-height:min(48dvh,34rem);
+  border-block-start:1px solid var(--line);
+  margin-block-start:14px;
+  padding-block-start:14px;
+  padding-inline-end:max(10px,.5em);
+  overscroll-behavior-y:auto;
+  touch-action:pan-y;
+  scrollbar-color:var(--gold) transparent;
+}
+.midnight-letter .midnight-letter-text:focus-visible {outline:2px solid var(--gold-light);outline-offset:3px}
+.midnight-letter .midnight-letter-text p {
+  font-family:"Cormorant Garamond Variable",Georgia,"Noto Color Emoji","Apple Color Emoji","Segoe UI Emoji",serif;
+  font-size:clamp(1.23rem,3.4vw,1.61rem);
+  line-height:1.49;
+  white-space:pre-wrap;
+  max-width:42ch;
+}
+.midnight-letter .midnight-letter-text p:dir(rtl) {font-family:"Noto Naskh Arabic","Geeza Pro",Tahoma,sans-serif;line-height:1.65}
+.midnight-letter .midnight-letter-text p:last-of-type {
+  color:var(--gold-light);
+  font-style:italic;
+  padding-block:8px 2px;
+}
+.midnight-letter .midnight-letter-text strong {color:var(--gold-light);font-weight:690}
+
+@media (max-width:759px) and (orientation:portrait) {
+  .universe[data-stage="midnight"] .hero-copy.midnight-letter {padding-block-start:clamp(128px,22svh,200px)}
+  .midnight-letter .midnight-letter-text {max-height:clamp(150px,calc(100dvh - 420px),44dvh)}
+  .midnight-letter .hero-actions {column-gap:10px}
+  .midnight-letter .hero-actions .primary {gap:8px;padding-inline:11px}
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  .midnight-letter .midnight-letter-text p:first-of-type {animation:midnight-first-line .55s ease-out both}
+  @keyframes midnight-first-line {from {opacity:.25;transform:translateY(4px)} to {opacity:1;transform:none}}
+}

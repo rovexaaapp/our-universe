@@ -10,14 +10,15 @@ import './style.css';
 import './journey.css';
 import localStory from 'universe:local-story';
 import {db,membership,rows,signedMedia} from './data';
-import {dateLabel,journey,midnight,sampleNotes,sampleReasons,samples,worlds} from './story';
-import {Atlas,Countdown,Dialog,LetterText,LoveLetters,Mark,NoteReader,PlanetIcon,Timeline} from './ui';
+import {dateLabel,journey,midnight,sampleNotes,sampleReasons,samples,worldRecordKey,worlds} from './story';
+import {Atlas,Dialog,Mark,NoteReader,PlanetIcon,Timeline} from './ui';
 import {Access} from './access';
 import {Gallery} from './gallery';
 import {openGiftLink} from './gift-link';
 import {JourneyNav,ViewControls} from './journey-navigation';
 import {connectLocalArchive} from './local-memories';
-import {watchLocalMidnight} from './midnight';
+import {watchHostedMidnight,watchLocalMidnight} from './midnight';
+import {MidnightCountdown,MidnightLetter} from './midnight-letter';
 import {publicArtwork} from './public-artwork';
 
 const offlineReview=import.meta.env.MODE==='offline-review';
@@ -30,10 +31,12 @@ const localArchive=privateDelivery?Promise.resolve([]):connectLocalArchive();
 const giftLink=privateDelivery&&!isAdmin&&location.hash.startsWith('#gift=')?openGiftLink():null;
 const stages=new Set(['opening','overview',...worlds.map(world=>world.id)]);
 const horizonStages=new Set(['opening','beginning','distance','reunion','love','memories','midnight']);
-const panels=new Set(['atlas','timeline','letter','gallery','memory','letters','notes','reasons','midnight','wishes','credits',
+const panels=new Set(['atlas','timeline','keepsake','gallery','memory','notes','reasons','midnight','wishes','credits',
   ...(!offlineReview?['audio']:[]),...(!offlineReview&&!privateDelivery?['access']:[])]);
 const readLocation=()=>{
   const [rawStage,...options]=location.hash.slice(1).split('/');
+  if(rawStage==='letters')return {stage:'favorite',panel:'keepsake',star:null,guided:false,horizon:false};
+  if(rawStage==='love'&&options.includes('letter'))return {stage:'love',panel:'keepsake',star:null,guided:options.includes('journey'),horizon:false};
   const stage=stages.has(rawStage)?rawStage:'opening';
   const star=options.find(option=>/^star-[1-9][0-9]{0,3}$/.test(option));
   return {stage,panel:options.find(option=>panels.has(option))??'',
@@ -124,7 +127,7 @@ function GiftExperience({member,initialSettings}) {
   const [hostedClock,setHostedClock]=useState(null);
   const [ready,setReady]=useState(false);
   const [fallback,setFallback]=useState(false);
-  const [celebrating,setCelebrating]=useState(0);
+  const [readingMidnight,setReadingMidnight]=useState(false);
   const [volume,setVolume]=useState(()=>offlineReview ? .34 : Number(localStorage.getItem('universe-volume') ?? .34));
   const [sound,setSound]=useState(false);
   const [soundError,setSoundError]=useState(false);
@@ -139,10 +142,9 @@ function GiftExperience({member,initialSettings}) {
   const constellationName=gift?.shortName||recipientName;
   const hiddenName=gift?.hiddenName||recipientName;
   const senderName=offlineReview?'Your stargazer':'Saeed';
-  const clock=localClock||hostedClock;
+  const clock=folderMemories.length?localClock:hostedClock;
   const memoryCollection=localCollection.length?localCollection:content.memories?.length?content.memories:offlineReview?samples:emptyMemories;
-  const hostedLetter=member?.role==='viewer'?content.surprise?.find(item=>item.published&&item.message)?.message:null;
-  const letter=localClock?.message||hostedLetter;
+  const letter=offlineReview?localStory?.sampleMidnight:clock?.message;
   const surpriseReady=Boolean(letter);
   const midnightLocked=!surpriseReady;
   const horizonVisible=route.horizon&&(route.stage!=='midnight'||!midnightLocked);
@@ -194,7 +196,15 @@ function GiftExperience({member,initialSettings}) {
     document.title=privateDelivery?'Our Universe':offlineReview?'Our Universe — Offline Review':`Our Universe — ${senderName} & ${recipientName}`;
   },[constellationName,recipientName,senderName]);
   useEffect(()=>{
-    const restore=()=>setRoute(readLocation());
+    const restore=()=>{
+      const restored=readLocation();
+      if(/^#(?:letters(?:\/|$)|love\/(?:journey\/)?letter(?:\/|$))/.test(location.hash)){
+        const hash=[restored.stage,restored.guided?'journey':'',restored.panel].filter(Boolean).join('/');
+        window.history.replaceState(window.history.state,'',location.pathname+location.search+'#'+hash);
+      }
+      setRoute(restored);
+    };
+    restore();
     addEventListener('popstate',restore);
     addEventListener('hashchange',restore);
     return ()=>{removeEventListener('popstate',restore);removeEventListener('hashchange',restore);};
@@ -232,7 +242,7 @@ function GiftExperience({member,initialSettings}) {
       space.current.go(route.stage,false,horizonVisible);
     }
     space.current?.setCovered(Boolean(route.panel));
-    if(route.stage!=='midnight')setCelebrating(0);
+    if(route.stage!=='midnight')setReadingMidnight(false);
   },[route,midnightLocked,horizonVisible]);
   useEffect(()=>{
     setContent({settings:initialSettings});
@@ -242,11 +252,9 @@ function GiftExperience({member,initialSettings}) {
       memories:rows('memories','memory_date'),
       notes:rows('star_notes'),
       reasons:rows('love_reasons'),
-      letters:member.role==='viewer'?rows('love_letters','sort_order'):Promise.resolve([]),
       planets:rows('planets'),
       wishes:rows('universe_wishes'),
       ...(!initialSettings?{settings:rows('universe_settings')}:{}),
-      surprise:member.role==='viewer'?rows('universe_surprise','release_at'):Promise.resolve([]),
     };
     for(const [name,result] of Object.entries(queries)){
       result.then(data=>{if(current)setContent(previous=>({...previous,[name]:data}));})
@@ -256,40 +264,20 @@ function GiftExperience({member,initialSettings}) {
   },[initialSettings,member]);
 
   useEffect(()=>{
-    if(offlineReview||member?.role!=='viewer')return;
-    let active=true;
-    let pending=false;
-    let timer;
-    async function refreshRelease(){
-      if(document.hidden||folderMemories.length||pending)return;
-      pending=true;
-      clearTimeout(timer);
-      let remaining=midnight-Date.now();
-      if(privateDelivery){
-        const requestStart=performance.now();
-        try {
-          const {data,error}=await db.rpc('universe_release_clock');
-          const serverTime=Number(data);
-          if(active&&!error&&Number.isFinite(serverTime)&&serverTime>0){
-            const monotonicTime=(requestStart+performance.now())/2;
-            setHostedClock({serverTime,monotonicTime});
-            remaining=midnight-serverTime-(performance.now()-monotonicTime);
-          }
-        } catch {/* The server still enforces release while its clock endpoint is unavailable. */}
-      }
-      const data=await rows('universe_surprise','release_at').catch(()=>null);
-      if(active&&data)setContent(previous=>({...previous,surprise:data}));
-      pending=false;
-      if(active&&!data?.some(item=>item.published&&item.message)){
-        const delay=remaining>0?Math.min(15000,Math.max(200,remaining+80)):2500;
-        timer=setTimeout(refreshRelease,delay);
-      }
-    }
-    if(privateDelivery)refreshRelease();
-    else timer=setTimeout(refreshRelease,15000);
-    window.addEventListener('focus',refreshRelease);
-    document.addEventListener('visibilitychange',refreshRelease);
-    return ()=>{active=false;clearTimeout(timer);window.removeEventListener('focus',refreshRelease);document.removeEventListener('visibilitychange',refreshRelease);};
+    if(offlineReview||member?.role!=='viewer'||folderMemories.length)return;
+    return watchHostedMidnight({
+      async readClock(signal){
+        const {data,error}=await db.rpc('universe_release_clock').abortSignal(signal);
+        if(error)throw error;
+        return data;
+      },
+      async readLetter(signal){
+        const {data,error}=await db.from('universe_surprise').select('message').eq('key','new-year-2027').maybeSingle().abortSignal(signal);
+        if(error)throw error;
+        return data?.message;
+      },
+      onUpdate:setHostedClock,
+    });
   },[member?.role,folderMemories.length]);
 
   const toggleSound=async()=>{
@@ -309,42 +297,39 @@ function GiftExperience({member,initialSettings}) {
     if(audio.current)audio.current.volume=fraction;
   };
 
-  const showCelebration=useCallback(()=>{
+  const showMidnightLetter=useCallback((playCelebration)=>{
     if(!surpriseReady)return;
     if(!offlineReview)sessionStorage.setItem('universe-midnight-opened','1');
     navigate('midnight');
-    setCelebrating(performance.now());
+    setReadingMidnight(true);
     space.current?.setMidnightLock(false);
-    space.current?.go('midnight',true);
-    space.current?.celebrate();
+    if(playCelebration){
+      space.current?.go('midnight',true);
+      space.current?.celebrate();
+    }
   },[navigate,surpriseReady]);
   useEffect(()=>{
-    if(offlineReview||!surpriseReady||route.stage!=='midnight'||route.panel||celebrating)return;
-    if(sessionStorage.getItem('universe-midnight-opened')==='1')setCelebrating(performance.now());
-  },[celebrating,route.panel,route.stage,surpriseReady]);
+    if(offlineReview||!surpriseReady||route.stage!=='midnight'||route.panel)return;
+    if(sessionStorage.getItem('universe-midnight-opened')==='1')setReadingMidnight(true);
+  },[route.panel,route.stage,surpriseReady]);
   useEffect(()=>{
     if(offlineReview)return;
-    if(!surpriseReady&&(clock?.serverTime<midnight || (member?.role==='viewer'&&Array.isArray(content.surprise)&&Date.now()<midnight))){
-      releaseWasLocked.current=true;
-    }
-    if(surpriseReady&&releaseWasLocked.current){
-      releaseWasLocked.current=false;
-      showCelebration();
-    }
-  },[content.surprise,clock,member?.role,showCelebration,surpriseReady]);
+    if(clock?.serverTime<midnight)releaseWasLocked.current=true;
+    if(!surpriseReady||!releaseWasLocked.current)return;
+    releaseWasLocked.current=false;
+    if(route.stage==='midnight'&&(!route.panel||route.panel==='midnight'))showMidnightLetter(true);
+  },[clock,route.panel,route.stage,showMidnightLetter,surpriseReady]);
 
   const opening=route.stage==='opening';
   const overview=route.stage==='overview';
   const chapterIndex=journey.indexOf(route.stage);
   const storyWorlds=worlds.map(world=>({...world,...gift?.worlds?.find(item=>item.id===world.id)}));
-  const chapter=(world)=>content.planets?.find(item=>item.world_key===world.id)
+  const chapter=(world)=>content.planets?.find(item=>item.world_key===worldRecordKey(world.id))
     ?? (world.date?content.planets?.find(item=>!item.world_key&&item.event_date===world.date):null);
   const current=storyWorlds.find(world=>world.id===route.stage)??storyWorlds[4];
   const privateOverride=chapter(current);
-  const featuredLetter=offlineReview?null:localStory?.featuredLetter;
-  const chapterLetter=(content.letters??[]).find(item=>item.published&&item.message)?.message||featuredLetter?.message;
   const chapterDate=privateOverride?.event_date||current.date;
-  const revealed=route.stage==='midnight'&&celebrating>0&&surpriseReady;
+  const revealed=route.stage==='midnight'&&readingMidnight&&surpriseReady;
   const ordered = items => [...items].sort((a,b)=>(a.sort_order??0)-(b.sort_order??0));
   const notes=content.notes?.length ? ordered(content.notes.filter(item=>item.published!==false)).map(item=>item.message) : localStory?.notes??sampleNotes;
   const quickWorlds=storyWorlds.slice(0,5);
@@ -352,11 +337,10 @@ function GiftExperience({member,initialSettings}) {
   const startChapter=index=>navigate(journey[index],'',false,null,true);
   const enterGalaxy=()=>navigate('memories','',false,null,route.guided&&route.stage==='memories');
   const openAlbum=()=>navigate('memories','gallery',false,null,route.guided&&route.stage==='memories');
-  const openLetters=()=>navigate('letters','letters',false,null,route.guided&&route.stage==='letters');
   const openMidnight=()=>navigate('midnight','midnight',false,null,route.guided&&route.stage==='midnight');
   const activeSection=route.panel==='timeline'||route.guided&&!route.panel?'story':
-    route.stage==='memories'?'memories':route.stage==='letters'?'letters':opening?'home':'universe';
-  const navActions={home:()=>visit('opening'),story:()=>open('timeline'),memories:openAlbum,letters:openLetters,universe:enterUniverse};
+    route.stage==='memories'?'memories':route.stage==='midnight'?'midnight':opening?'home':'universe';
+  const navActions={home:()=>visit('opening'),story:()=>open('timeline'),memories:openAlbum,midnight:openMidnight,universe:enterUniverse};
   const starIndex=Number.isInteger(route.star)&&memoryCollection.length?Math.min(route.star,memoryCollection.length-1):null;
   const galleryOpen=route.panel==='gallery'||route.panel==='memory';
   const albumEntry=route.panel==='gallery'&&Number.isInteger(route.star);
@@ -365,19 +349,19 @@ function GiftExperience({member,initialSettings}) {
     if(window.history.state?.universeReturn?.endsWith('/gallery')){window.history.back();return;}
     navigate(route.stage,'gallery',route.horizon,null,route.guided,{replace:true});
   };
-  const freeView=!opening&&!route.guided&&!fallback&&!(current.id==='midnight'&&midnightLocked);
+  const freeView=!opening&&!route.guided&&!fallback&&!revealed&&!(current.id==='midnight'&&midnightLocked);
 
   const chapterAction=()=>{
     if(current.id==='memories')return ['Open our album',openAlbum];
     if(current.id==='reasons')return ['Read a reason',()=>open('reasons')];
-    if(current.id==='letters')return ['Read the love letters',openLetters];
+    if(current.id==='favorite')return ['A little something for you',()=>open('keepsake')];
     if(current.id==='midnight')return [surpriseReady?'Open the surprise':'See the countdown',openMidnight];
     if(current.id==='future')return ['Read our wishes',()=>open('wishes')];
-    if(current.id==='love')return ['A Letter for You',()=>open('letter')];
+    if(current.id==='love')return ['What I meant that day',()=>open('keepsake')];
     return ['See our milestones',()=>open('timeline')];
   };
   const [buttonText,buttonAction]=overview?['Choose a world',()=>open('atlas')]:chapterAction();
-  const guidedExtra=['love','memories','reasons','letters','future','midnight'].includes(route.stage);
+  const guidedExtra=['love','memories','reasons','favorite','future','midnight'].includes(route.stage);
 
   return <div className={`universe ${opening?'intro':overview?'overview':'destination'} ${route.guided?'guided':''} ${fallback?'fallback':''} ${revealed?'midnight-awake':''}`}
     data-stage={route.stage} data-view={horizonVisible?'horizon':'orbit'} data-ready={ready&&!fallback}>
@@ -396,36 +380,39 @@ function GiftExperience({member,initialSettings}) {
       </div>
     </header>
     <main id="main-content" className="stage" tabIndex="-1">
-      {revealed ? <section className="hero-copy midnight-letter" key={celebrating} aria-label="New Year letter">
+      {revealed ? <section className="hero-copy midnight-letter" aria-label="New Year letter">
         <div className="eyebrow hero-eyebrow"><span/> {offlineReview?'SAMPLE CELEBRATION':'1 JANUARY 2027 · CAIRO'}</div>
-        <h1>Happy New Year, <em>{recipientName}.</em></h1>
-        <div className="midnight-letter-text" tabIndex="0" role="region" aria-label="Read the complete letter"><LetterText message={letter}/></div>
+        <h1>For you, <em>{recipientName}.</em></h1>
+        <MidnightLetter message={letter}/>
         <div className="hero-actions">
-          <button className="primary" onClick={showCelebration}>Replay celebration <RotateCcw size={16}/></button>
+          <button className="primary" onClick={()=>showMidnightLetter(true)}>Replay celebration <RotateCcw size={16}/></button>
           <button className="text-button return-map" onClick={enterUniverse}><ArrowLeft size={15}/> Back to the universe</button>
         </div>
       </section> : <div className="hero-copy" key={`copy-${route.stage}`}>
         {!opening&&<div className="eyebrow hero-eyebrow"><span/> {overview?'OUR UNIVERSE':current.id==='memories'&&memoryCollection.length?`${memoryCollection.length} MEMORY STARS`:chapterDate?dateLabel(chapterDate):current.label}</div>}
         {opening ? <>
-          {site?.site_title&&<div className="eyebrow hero-eyebrow" dir="auto">{site.site_title}</div>}
+          {site?.site_title&&site.site_title!=='Our Universe'&&<div className="eyebrow hero-eyebrow" dir="auto">{site.site_title}</div>}
           <h1 className="recipient-opening" dir="auto"><em>{recipientName}<span>.</span></em></h1>
-          {site?.dedication&&<div className="dedication" dir="auto">{site.dedication}</div>}
-          <p className="opening-dedication" dir="auto">{site?.intro_text||localStory?.dedication||'A little piece of the sky, made for you.'}</p>
+          {(site?.dedication||gift?.greeting)&&<div className="dedication" dir="auto">{site?.dedication||gift.greeting}</div>}
+          <p className="opening-dedication" dir="auto">{site?.intro_text||gift?.dedication||'I saved a little piece of the sky for you.'}</p>
           <p className="sender-signature">With love, {senderName}.</p>
         </> : overview ? <>
           <h1>A sky of <em>our own.</em></h1>
-          <p>Every world keeps a different part of our story.</p>
+          <p>Take me to whichever part of our story you want to visit first.</p>
         </> : <>
           <h1 dir="auto">{privateOverride?.name || current.heading} {!privateOverride && <em>{current.accent}</em>}</h1>
           <p dir="auto">{privateOverride?.description || current.copy}</p>
         </>}
-        {route.stage==='midnight'&&!route.guided&&!surpriseReady&&<div className="inline-countdown">
+        {route.stage==='midnight'&&!route.guided&&!route.panel&&!surpriseReady&&<div className="inline-countdown">
           <span className="lock-status"><LockKeyhole size={15}/> Opens at midnight in Cairo</span>
-          <Countdown serverClock={clock}/>
+          <MidnightCountdown clock={clock}/>
         </div>}
         {opening ? <div className="hero-actions opening-actions">
           <button className="primary" onClick={()=>startChapter(0)}>Begin Our Journey <ArrowRight size={17}/></button>
-          <button className="text-button" onClick={enterUniverse}>Explore Our Universe</button>
+          <div className="opening-links">
+            <button className="text-button" onClick={enterUniverse}>Explore Our Universe</button>
+            <button className="text-button" onClick={openMidnight}>New Year Surprise <Sparkles size={14} aria-hidden="true"/></button>
+          </div>
         </div> : route.guided ? <>
           {guidedExtra&&<button className="text-button scene-keepsake" onClick={buttonAction}>{buttonText}<ArrowDownRight size={15}/></button>}
           <div className="journey-progress" aria-label={`Chapter ${chapterIndex+1} of ${journey.length}`}>
@@ -475,8 +462,14 @@ function GiftExperience({member,initialSettings}) {
     {route.panel==='wishes' && <Dialog title="Our hopes for tomorrow" onClose={close}>
       {content.wishes?.length?content.wishes.filter(wish=>wish.published!==false).map(wish=><p key={wish.id} dir="auto">{wish.message}</p>):<p>There’s room here for the things we’ll dream up together.</p>}
     </Dialog>}
-    {route.panel==='letter' && <Dialog title="A Letter for You" kicker={chapterDate?dateLabel(chapterDate):undefined} onClose={close}>
-      <p className="love-letter" dir="auto">{offlineReview?'This is a sample letter for the offline review.':chapterLetter||'Your letters will appear here when they’re ready.'}</p>
+    {route.panel==='keepsake' && <Dialog title={route.stage==='favorite'?'My Favorite Person':'What I meant that day'} onClose={close}>
+      <div className="keepsake-note">
+        <span className="reading-star" aria-hidden="true"><Mark/></span>
+        <p className="love-letter" dir="auto">{route.stage==='favorite'
+          ? gift?.favoriteNote||'If I could keep just one thing from this whole sky, I’d keep the way it feels to be with you.'
+          : gift?.confessionNote||'I meant it with all my heart. I still do.'}</p>
+        <p className="keepsake-signature">With love, {senderName}.</p>
+      </div>
     </Dialog>}
     {galleryOpen&&<Dialog title={starIndex!==null?'A memory in starlight':'Our Memory Album'}
       onClose={close} wide>
@@ -487,16 +480,18 @@ function GiftExperience({member,initialSettings}) {
         starIndex={route.panel==='memory'||albumEntry?starIndex:null} onConstellation={enterGalaxy} allowSamples={offlineReview}
         isAlbumEntry={albumEntry} onOpenEntry={openAlbumEntry} onCloseEntry={backToAlbum}/>
     </Dialog>}
-    {route.panel==='letters' && <Dialog title="Love Letters" onClose={close}>
-      <LoveLetters entries={content.letters} featured={featuredLetter} member={member} onLogin={offlineReview||privateDelivery?undefined:()=>open('access')}/>
-    </Dialog>}
     {route.panel==='notes' && <Dialog title="A hidden star" kicker="A LITTLE LIGHT FOR YOU" onClose={close}><div className="hidden-name" aria-hidden="true">{hiddenName}<span>✦</span></div><NoteReader notes={notes} initial={note}/></Dialog>}
     {route.panel==='reasons' && <Dialog title="Reasons I Love You" onClose={close}><NoteReader notes={content.reasons?.length?ordered(content.reasons.filter(item=>item.published!==false)).map(item=>item.reason):localStory?.reasons??sampleReasons} reason/></Dialog>}
     {route.panel==='midnight' && <Dialog title={surpriseReady?'A new year with you':'Meet me here at midnight.'} kicker="01 JANUARY 2027 · 00:00 · CAIRO" onClose={close}>
-      {surpriseReady ? <button className="primary" onClick={showCelebration}>{offlineReview?'Preview celebration':'Reveal the surprise'} <Sparkles size={17}/></button> :
-        <><div className="lock-emblem"><LockKeyhole size={26}/></div><Countdown serverClock={clock}/>
-          {!member && !localClock && <button className="text-button" onClick={()=>open('access')}>Sign in for the private surprise <ArrowRight size={15}/></button>}
-          <p className="small-note">The letter opens after midnight, Cairo time.</p></>}
+      {surpriseReady ? <button className="primary" onClick={()=>showMidnightLetter(offlineReview||sessionStorage.getItem('universe-midnight-opened')!=='1')}>
+        {offlineReview?'Preview celebration':sessionStorage.getItem('universe-midnight-opened')==='1'?'Read your New Year letter':'Reveal the surprise'} <Sparkles size={17}/>
+      </button> : <>
+        <div className="lock-emblem"><LockKeyhole size={26} aria-hidden="true"/></div>
+        <MidnightCountdown clock={clock}/>
+        <p className="small-note">{gift?.midnightTeaser||'I saved the first words of the new year for you. Come find me here when Cairo’s clock strikes twelve.'}</p>
+        {!member&&!localClock&&!privateDelivery&&<button className="text-button" onClick={()=>open('access')}>Sign in for the private surprise <ArrowRight size={15}/></button>}
+        <button className="text-button" onClick={close}>Keep exploring <ArrowRight size={15}/></button>
+      </>}
     </Dialog>}
     {route.panel==='access' && <Dialog title={member?'Your private account':'A sky just for us'} kicker="PRIVATE OBSERVATORY" onClose={close}><Access member={member} onComplete={close}/></Dialog>}
     {route.panel==='credits' && <Dialog title="Astronomical credits" kicker="OUR UNIVERSE" onClose={close}><p>Planet and ring maps adapted from <a href="https://www.solarsystemscope.com/textures/" rel="noreferrer">Solar System Scope</a> under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>. Maps were resized, compressed, graded and lit in Three.js.</p><p>Measured lunar albedo and elevation from <a href="https://science.nasa.gov/svs/cgi-moon-kit/" rel="noreferrer">NASA’s CGI Moon Kit</a>. Martian elevation from the <a href="https://pds-geosciences.wustl.edu/missions/mgs/megdr.html" rel="noreferrer">NASA PDS MOLA archive</a>.</p><p>Milky Way panorama © <a href="https://www.eso.org/public/images/eso0932a/" rel="noreferrer">ESO/S. Brunier</a> · CC BY 4.0. Resized and colour graded.</p></Dialog>}

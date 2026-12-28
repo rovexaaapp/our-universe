@@ -1,6 +1,6 @@
 import React, {useEffect,useId,useRef,useState} from 'react';
-import {ArrowDownRight, ArrowLeft, ArrowRight, ChevronDown, LockKeyhole, Mail, Orbit, X} from 'lucide-react';
-import {cairoMidnight,dateLabel,midnight,worlds} from './story';
+import {ArrowDownRight, ArrowLeft, ArrowRight, Orbit, X} from 'lucide-react';
+import {cairoMidnight,dateLabel,worlds} from './story';
 import {publicArtwork} from './public-artwork';
 import './reading.css';
 
@@ -51,15 +51,6 @@ function clockParts(milliseconds) {
   ];
 }
 
-export function Countdown({target=midnight,elapsed=false,serverClock}) {
-  const localTime=useClock();
-  const time=serverClock?serverClock.serverTime+performance.now()-serverClock.monotonicTime:localTime;
-  const parts=clockParts(elapsed?time-target:target-time);
-  return <div className="countdown" aria-label={elapsed ? 'Time elapsed' : 'Countdown'}>
-    {parts.map(([unit,value])=><div key={unit}><strong>{String(value).padStart(2,'0')}</strong><span>{unit}</span></div>)}
-  </div>;
-}
-
 export function Timeline({milestones=[],onVisit}) {
   const now=useClock();
   return <div className="timeline">
@@ -90,39 +81,6 @@ export function Atlas({onVisit,onNotes,onMidnight,selected,options=worlds}) {
       <button className="text-button" onClick={onMidnight}><ArrowRight size={17}/> New Year Surprise</button>
     </div>
   </>;
-}
-
-export function LetterText({message}) {
-  return message.split(/\r?\n\r?\n/).map((paragraph,index)=><p dir="auto" key={index}>
-    {paragraph.split(/(\*\*[^*]+\*\*)/).map((part,position)=>position%2
-      ? <strong key={position}>{part.slice(2,-2)}</strong>
-      : part)}
-  </p>);
-}
-
-export function LoveLetters({entries,featured,member,onLogin}) {
-  const viewer=member?.role==='viewer';
-  const published=viewer?(entries??[]).filter(entry=>entry.published===true&&entry.title?.trim()&&entry.message?.trim()):[];
-  const collection=featured?[featured,...published]:published;
-  return <div className="letter-experience">
-    {collection.length>0&&<div className="love-letters-list">
-      {collection.map(letter=><details className="love-letter-envelope" key={letter.id}>
-        <summary>
-          <Mail size={20} aria-hidden="true"/>
-          <span dir="auto">{letter.title}</span>
-          <ChevronDown size={17} aria-hidden="true"/>
-        </summary>
-        <p className="letter-message" dir="auto">{letter.message}</p>
-      </details>)}
-    </div>}
-    {member===undefined&&<p role="status">Opening your letters…</p>}
-    {viewer&&entries===undefined&&<p role="status">Opening your private letters…</p>}
-    {viewer&&entries===null&&<p role="status">Your private letters couldn’t open just now.</p>}
-    {viewer&&entries?.length===0&&!featured&&<p>The first letter will have a place here.</p>}
-    {member!==undefined&&!viewer&&onLogin&&<button className="text-button letter-sign-in" onClick={onLogin}>
-      <LockKeyhole size={16}/> Open my private letters <ArrowRight size={16}/>
-    </button>}
-  </div>;
 }
 
 export function NoteReader({notes,initial=0,reason=false}) {

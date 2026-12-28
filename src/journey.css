@@ -7,6 +7,8 @@
 .hero-copy .opening-dedication {max-width:35ch;font:500 clamp(1.3rem,2.15vw,1.8rem)/1.25 var(--serif);color:var(--ivory)}
 .hero-copy .sender-signature {margin-top:14px;color:var(--gold-light);font:italic 550 1.19rem/1.25 var(--serif)}
 .opening-actions {gap:18px 25px}
+.opening-links {display:flex;flex-wrap:wrap;column-gap:19px}
+.opening-links .text-button {text-align:start}
 .opening-actions .text-button,.hero-actions .text-button,.scene-keepsake,.universe-links button {min-height:44px}
 .hero-copy p[dir],.midnight-letter-text p,.love-letter,.timeline-entry strong {overflow-wrap:anywhere}
 .hero-copy :dir(rtl),.dialog-interior :dir(rtl) {text-align:start;font-family:"Geeza Pro",Tahoma,Arial,sans-serif;line-height:1.65}

@@ -1,0 +1,5 @@
+project_id = "our-universe"
+
+[functions.redeem-gift]
+# The fixed-length invitation authenticates the request before any session is issued.
+verify_jwt = false

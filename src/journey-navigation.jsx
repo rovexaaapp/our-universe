@@ -1,9 +1,9 @@
 import React from 'react';
-import {BookHeart,Compass,House,Images,Mail,Focus,Minus,Plus,ScanLine} from 'lucide-react';
+import {BookHeart,Compass,House,Images,Focus,Minus,Plus,ScanLine,Sparkles} from 'lucide-react';
 
 export function JourneyNav({section,actions,mobile=false}) {
   const links=[['home','Home',House],['story','Our Story',BookHeart],['memories','Memories',Images],
-    ['letters','For You',Mail],['universe','Universe',Compass]];
+    ['midnight','For You',Sparkles],['universe','Universe',Compass]];
   return <nav className={mobile?'chapter-nav mobile-nav':'chapter-nav desktop-nav'} aria-label={mobile?'Mobile navigation':'Main navigation'}>
     {links.map(([id,label,Icon])=><button key={id} type="button" onClick={actions[id]}
       className={section===id?'selected':''} aria-current={section===id?'page':undefined}>

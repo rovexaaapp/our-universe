@@ -17,7 +17,9 @@ export async function membership() {
 }
 
 export async function rows(table, sort='created_at') {
-  const {data,error} = await db.from(table).select().order(sort).limit(500);
+  const query=db.from(table).select().order(sort);
+  if(table==='memories'&&sort==='memory_date')query.order('created_at').order('id');
+  const {data,error} = await query.limit(500);
   if (error) throw error;
   return data;
 }

@@ -6,12 +6,14 @@ export const worlds = [
   { id: 'love', name: 'The Day I Chose Love', planet: 'saturn', heading: 'The day I finally', accent: 'told you.', copy: 'A few words can change the way a whole sky feels.', radius: 2.65, position: [0, 0, 0], air: '#cab290', rings: true },
   { id: 'memories', name: 'The Memory Galaxy', planet: 'jupiter', label: 'THE ARCHIVE', heading: 'Moments', accent: 'in starlight.', copy: 'Choose a star, or look through the album.', radius: 3, position: [25, -4, -8], air: '#d0a78e' },
   { id: 'reasons', name: 'Reasons I Love You', planet: 'venus', label: 'LITTLE THINGS', heading: 'All the little', accent: 'reasons.', copy: 'Read a reason whenever you need a little light.', radius: 2.1, position: [-26, 1, -13], air: '#e4ad78' },
-  { id: 'letters', name: 'Love Letters', planet: 'neptune', label: 'LOVE LETTERS', heading: 'A few words', accent: 'just for you.', copy: 'Some thoughts belong in a letter. I wanted you to find them here.', radius: 2.5, position: [26, 11, 2], air: '#4375f9' },
+  { id: 'favorite', name: 'My Favorite Person', planet: 'neptune', label: 'MY FAVORITE PERSON', heading: 'The best part is', accent: 'you.', copy: 'I could spend all night looking for something beautiful out here. I’d still want to look at you.', radius: 2.5, position: [26, 11, 2], air: '#4375f9' },
   { id: 'future', name: 'Our Future', planet: 'mercury', label: 'THE OPEN SKY', heading: 'There is still', accent: 'so much sky.', copy: 'A quiet place to leave a wish for the years ahead.', radius: 1.8, position: [-24, -10, 2] },
   { id: 'midnight', name: 'The Midnight Planet', planet: 'earth', label: 'NEW YEAR 2027', heading: 'When the clock', accent: 'strikes midnight.', copy: 'Come back here when the clock reaches midnight.', radius: 2.7, position: [0, 13, -11], air: '#497ce5', night: true },
 ];
 
-export const journey=['beginning','distance','reunion','love','home','memories','reasons','letters','future','midnight'];
+export const journey=['beginning','distance','reunion','love','home','memories','reasons','favorite','future','midnight'];
+// Keep the existing Neptune editor record attached to the same world.
+export const worldRecordKey=id=>id==='favorite'?'letters':id;
 
 export const dateLabel = date => new Intl.DateTimeFormat('en', {
   day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',

@@ -101,6 +101,7 @@
   object-fit: cover;
   pointer-events: none;
 }
+.album-art--portrait img,.album-art--portrait video {object-fit: contain;background: #100b18}
 .album-art video:not(.thumbnail-frame-ready) {opacity:0}
 .album-film {position:absolute;right:8px;bottom:8px;padding:3px 6px;background:#140d1ee8;color:var(--ivory);font-size:.68rem;font-weight:720}
 .album-play {
@@ -133,7 +134,8 @@
   max-height: 54dvh;
 }
 .album-frame video {touch-action: manipulation}
-.album-media-status {padding: 12px;text-align: center;color: var(--gold-light)}
+.album-media-status {position:relative;padding: 12px;text-align: center;color: var(--gold-light)}
+.album-media-status--waiting {pointer-events:none}
 .album-media-status p {margin-top: 4px}
 .album-frame:fullscreen {max-height: none}
 .album-frame-expanded {

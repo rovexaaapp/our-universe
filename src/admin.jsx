@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,BookOpen,Camera,Image,Layers,Orbit,Plus,Sparkles,Stars} from 'lucide-react';
 import {Access} from './access';
 import {bucket,db,rows,signedMedia} from './data';
-import {worlds} from './story';
+import {worldRecordKey,worlds} from './story';
 import {Dialog,Mark} from './ui';
 
 const sections = {
@@ -10,8 +10,8 @@ const sections = {
   planets:{label:'Planet editor',icon:Orbit,fields:[['name','Chapter heading'],['event_date','Event date','date'],['description','Chapter text','textarea'],['world_key','Destination','world']]},
   star_notes:{label:'Love notes',icon:Stars,fields:[['message','Love note','textarea'],['sort_order','Display order','number'],['published','Visible to viewer','checkbox']]},
   love_reasons:{label:'Reasons',icon:Sparkles,fields:[['reason','Reason','textarea'],['sort_order','Display order','number'],['published','Visible to viewer','checkbox']]},
-  love_letters:{label:'Love Letters',icon:BookOpen,fields:[['title','Title'],['message','Letter','textarea'],['sort_order','Display order','number'],['published','Published for recipient','checkbox']]},
-  universe_settings:{label:'Settings',icon:Layers,fields:[['site_title','Opening title'],['dedication','Dedication'],['intro_text','Opening text','textarea']]},
+  love_letters:{label:'Letter archive',icon:BookOpen,fields:[['title','Title'],['message','Letter','textarea'],['sort_order','Archive order','number']]},
+  universe_settings:{label:'Settings',icon:Layers,fields:[['site_title','Opening title'],['dedication','Dedication'],['intro_text','Opening text','textarea'],['favoriteNote','Neptune keepsake','textarea'],['confessionNote','Saturn keepsake','textarea']]},
   universe_wishes:{label:'Future wishes',icon:Stars,fields:[['message','Wish','textarea'],['published','Visible to viewer','checkbox']]},
   universe_surprise:{label:'Midnight surprise',icon:Sparkles,fields:[['message','New Year letter','textarea'],['published','Release at Cairo midnight','checkbox']]},
 };
@@ -20,7 +20,9 @@ const allowed=['image/jpeg','image/png','image/webp','image/gif','video/mp4','vi
 const caption = item => item.title || item.name || item.message || item.reason || 'Untitled';
 const migratedFields={planets:['world_key'],star_notes:['published','sort_order'],love_reasons:['published','sort_order']};
 const recordOrder={love_letters:'sort_order',universe_surprise:'release_at'};
-const settingsLimits={site_title:120,dedication:120,intro_text:1500};
+const settingsLimits={site_title:120,dedication:120,intro_text:1500,favoriteNote:1500,confessionNote:1500};
+const keepsakeFields=['favoriteNote','confessionNote'];
+const optional=(table,field)=>field==='description'||keepsakeFields.includes(field)||(table==='memories'&&field==='message');
 
 function CelebrationPreview({message}) {
   const canvas=useRef();
@@ -83,7 +85,7 @@ export default function Admin({member}) {
     ['Memories',collection.memories?.length],['Photos',collection.memories?.filter(item=>item.mime_type?.startsWith('image/')).length],
     ['Videos',collection.memories?.filter(item=>item.mime_type?.startsWith('video/')).length],
     ['Love notes',collection.star_notes?.length],['Reasons',collection.love_reasons?.length],
-    ['Love letters',collection.love_letters?.length],['Published letters',collection.love_letters?.filter(item=>item.published).length],
+    ['Archived letters',collection.love_letters?.length],
     ['Chapters edited',collection.planets?.length],['Midnight letter',collection.universe_surprise?.length ? 'Saved' : '—'],
   ];
   const edit=item=>{if(!busy){setStatus('');setSelected(item);}};
@@ -96,7 +98,7 @@ export default function Admin({member}) {
   const publicationReady=Array.isArray(collection.universe_settings);
   const recipientSettings=collection.universe_settings?.[0];
   const giftReady=import.meta.env.VITE_PRIVATE_DELIVERY==='1'||Object.hasOwn(recipientSettings??{},'gift_content');
-  const fields=config?.fields.filter(([field])=>table==='memories'&&field==='message'?giftReady:publicationReady||!migratedFields[table]?.includes(field));
+  const fields=config?.fields.filter(([field])=>keepsakeFields.includes(field)||(table==='memories'&&field==='message')?giftReady:publicationReady||!migratedFields[table]?.includes(field));
 
   async function save(event) {
     event.preventDefault();
@@ -106,9 +108,15 @@ export default function Admin({member}) {
     const record={};
     for(const [key,,type] of fields){
       record[key]=type==='checkbox' ? values.has(key) : type==='number'? Number(values.get(key)||0):String(values.get(key) || '').trim() || null;
-      if(type!=='checkbox' && type!=='date' && type!=='world' && type!=='number' && key!=='description' && !(table==='memories'&&key==='message') && !record[key]){
+      if(type!=='checkbox' && type!=='date' && type!=='world' && type!=='number' && !optional(table,key) && !record[key]){
         setStatus('Enter the requested text before saving.');return;
       }
+    }
+    if(table==='universe_settings'&&giftReady){
+      const before=selected.gift_content??{};
+      const keepsakes=Object.fromEntries(keepsakeFields.map(field=>[field,record[field]]));
+      if(keepsakeFields.some(field=>(before[field]??null)!==keepsakes[field]))record.gift_content={...before,...keepsakes};
+      keepsakeFields.forEach(field=>delete record[field]);
     }
     const file=values.get('media');
     if(file?.size && (!allowed.includes(file.type) || file.size>80*1024*1024)){
@@ -163,7 +171,7 @@ export default function Admin({member}) {
     const values=new FormData(editor.current);
     const draft={
       title:values.get('title')||values.get('name')||values.get('site_title')||config.label,
-      lines:['dedication','intro_text','description','message','reason'].map(key=>values.get(key)?.trim()).filter(Boolean),
+      lines:['dedication','intro_text','description','message','reason',...keepsakeFields].map(key=>values.get(key)?.trim()).filter(Boolean),
     };
     const file=values.get('media');
     if(file?.size){
@@ -215,14 +223,14 @@ export default function Admin({member}) {
               {visibleRecords.length===0 && <p>No entries to show.</p>}
               {visibleRecords.map(item=><button key={item.id??item.key}
                 className={selected&&(selected.id??selected.key)===(item.id??item.key)?'selected':''} onClick={()=>edit(item)} disabled={busy}>
-                <span dir="auto">{table==='universe_surprise'?'New Year 2027':table==='universe_settings'?'Opening and dedication':caption(item)}{table==='love_letters'&&<small>{item.published?'Published':'Draft'}</small>}</span><ArrowRight size={14}/></button>)}
+                <span dir="auto">{table==='universe_surprise'?'New Year 2027':table==='universe_settings'?'Opening and keepsakes':caption(item)}</span><ArrowRight size={14}/></button>)}
             </div>
             {selected && !missing && <form className="edit-form" ref={editor} onSubmit={save} key={selected.id??selected.key??'new'}>
               {fields.map(([field,label,type])=><label key={field}>
-                {label}{type==='textarea' ? <textarea name={field} aria-label={label} dir="auto" defaultValue={selected[field]??''} maxLength={settingsLimits[field]??16000} rows={5} required={field!=='description'&&!(table==='memories'&&field==='message')}/> :
+                {label}{type==='textarea' ? <textarea name={field} aria-label={label} dir="auto" defaultValue={(keepsakeFields.includes(field)?selected.gift_content?.[field]:selected[field])??''} maxLength={settingsLimits[field]??16000} rows={5} required={!optional(table,field)}/> :
                   type==='checkbox' ? <input name={field} aria-label={label} type="checkbox" defaultChecked={selected[field]??false}/> :
                   type==='world' ? <select name={field} aria-label={label} defaultValue={selected[field]??''}><option value="">Match by event date</option>
-                    {worlds.map(world=><option value={world.id} key={world.id}>{world.name}</option>)}</select> :
+                    {worlds.map(world=><option value={worldRecordKey(world.id)} key={world.id}>{world.name}</option>)}</select> :
                   <input name={field} aria-label={label} type={type||'text'} dir="auto" defaultValue={selected[field]??''} required={!type} maxLength={settingsLimits[field]??200}/>}
               </label>)}
               {table==='planets' && <small>Choose a destination or match one of the story dates. {worlds.filter(world=>world.date).map(world=>world.date).join(' · ')}</small>}

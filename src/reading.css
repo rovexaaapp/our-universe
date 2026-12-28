@@ -1,21 +1,6 @@
-.letter-experience {display:grid;gap:15px}
-.love-letters-list {display:grid;gap:8px}
-.love-letter-envelope {min-width:0;border:1px solid var(--line);background:#1a1225}
-.love-letter-envelope[open] {border-color:#cd9e9180;background:linear-gradient(145deg,#362335,#191122 52%)}
-.love-letter-envelope summary {
-  list-style:none;cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
-  gap:12px;min-height:58px;padding:12px clamp(12px,4.1vw,20px);
-  font:620 clamp(1.32rem,4.7vw,1.77rem)/1.12 var(--serif);color:var(--ivory);overflow-wrap:anywhere;
-}
-.love-letter-envelope summary::-webkit-details-marker {display:none}
-.love-letter-envelope summary svg {color:var(--gold-light)}
-.love-letter-envelope[open] summary svg:last-child {transform:rotate(180deg)}
-.love-letter-envelope summary:focus-visible {outline:2px solid var(--gold-light);outline-offset:3px}
-.letter-experience .letter-message {
-  margin-inline:clamp(12px,4.1vw,20px);padding:14px 0 19px;border-top:1px solid var(--line);color:var(--ivory);
-  font:500 clamp(1.28rem,4.4vw,1.68rem)/1.52 var(--serif);overflow-wrap:anywhere;text-align:start;
-}
-.letter-sign-in {min-height:44px;justify-self:start}
+.keepsake-note {display:grid;justify-items:center;gap:10px;padding:0 4px 10px;text-align:center}
+.dialog-interior .keepsake-note .love-letter {max-width:31ch;margin:0;white-space:pre-wrap;font-size:clamp(1.42rem,5vw,2rem);line-height:1.36}
+.dialog-interior .keepsake-signature {color:var(--gold-light);font:italic 550 1.21rem/1.3 var(--serif)}
 .note-experience .note {min-height:160px;gap:12px;padding:6px 0 18px}
 .reading-star {position:relative;display:grid;place-items:center;width:72px;height:72px;isolation:isolate}
 .reading-star::before {
@@ -32,7 +17,7 @@
   margin:0;overflow-wrap:anywhere;white-space:pre-wrap;
   animation:reading-arrival .32s ease-out both;
 }
-.letter-experience .letter-message:dir(rtl),.note-experience blockquote:dir(rtl) {
+.keepsake-note .love-letter:dir(rtl),.note-experience blockquote:dir(rtl) {
   font-family:"Geeza Pro","Noto Naskh Arabic",Tahoma,Arial,serif;
   line-height:1.7;
 }
